@@ -1,0 +1,36 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: crowdfund-dev
+
+resources:
+  - ../../base
+
+# Dev-only credentials so the environment comes up with no manual steps.
+# Never reuse these values outside dev.
+secretGenerator:
+  - name: crowdfund-db
+    literals:
+      - username=crowdfund
+      - password=dev-only-change-me
+      - database=crowdfund
+
+patches:
+  - target: { kind: HorizontalPodAutoscaler, name: crowdfund }
+    patch: |-
+      - op: replace
+        path: /spec/minReplicas
+        value: 1
+      - op: replace
+        path: /spec/maxReplicas
+        value: 2
+  - target: { kind: Ingress, name: crowdfund }
+    patch: |-
+      - op: replace
+        path: /spec/rules/0/host
+        value: crowdfund-dev.example.com
+
+# CI updates newTag on every push to main (see .github/workflows/ci.yaml).
+images:
+  - name: ghcr.io/datanix-demo/app1
+    newTag: latest

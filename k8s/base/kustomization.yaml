@@ -1,0 +1,16 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+labels:
+  - pairs:
+      app.kubernetes.io/name: crowdfund
+      app.kubernetes.io/part-of: crowdfund
+    includeSelectors: true
+
+resources:
+  - app.yaml
+  - postgres.yaml
+
+# The Secret `crowdfund-db` (keys: username, password, database) is NOT in base.
+# Each overlay provides it: dev generates a throwaway one; prod expects it to be
+# created out of band (Sealed Secrets, External Secrets, or kubectl).

@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Crowdfund</title>
+  <style>
+    :root { --fg: #1d2330; --muted: #5b6475; --line: #e3e6ec; --accent: #0f7b5f; --bg: #f7f8fa; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 16px/1.5 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; color: var(--fg); background: var(--bg); }
+    header { background: #fff; border-bottom: 1px solid var(--line); padding: 16px 24px; }
+    header h1 { margin: 0; font-size: 20px; }
+    main { max-width: 960px; margin: 0 auto; padding: 24px; display: grid; gap: 24px; grid-template-columns: 1fr 320px; }
+    @media (max-width: 800px) { main { grid-template-columns: 1fr; } }
+    .card { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 16px; margin-bottom: 16px; }
+    .card h3 { margin: 0 0 4px; }
+    .muted { color: var(--muted); font-size: 14px; }
+    .bar { height: 8px; background: var(--line); border-radius: 4px; overflow: hidden; margin: 12px 0 6px; }
+    .bar > span { display: block; height: 100%; background: var(--accent); }
+    form { display: grid; gap: 8px; }
+    input, textarea, button { font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; }
+    button { background: var(--accent); color: #fff; border: 0; cursor: pointer; }
+    .donate { display: grid; grid-template-columns: 1fr 100px auto; gap: 8px; margin-top: 12px; }
+    .error { color: #b42318; font-size: 14px; min-height: 1em; }
+  </style>
+</head>
+<body>
+  <header><h1>Crowdfund</h1></header>
+  <main>
+    <section>
+      <h2>Campaigns</h2>
+      <div id="campaigns"><p class="muted">Loading…</p></div>
+    </section>
+    <aside>
+      <div class="card">
+        <h2 style="margin-top:0">Start a campaign</h2>
+        <form id="create">
+          <input name="title" placeholder="Title" required maxlength="120">
+          <input name="organizer" placeholder="Organizer name" required maxlength="80">
+          <input name="goal" type="number" min="1" step="0.01" placeholder="Goal amount" required>
+          <textarea name="description" rows="4" placeholder="Tell your story" maxlength="5000"></textarea>
+          <button type="submit">Create</button>
+          <div class="error" id="create-error"></div>
+        </form>
+      </div>
+    </aside>
+  </main>
+
+  <template id="campaign-tpl">
+    <div class="card">
+      <h3 data-f="title"></h3>
+      <div class="muted">by <span data-f="organizer"></span></div>
+      <p data-f="description"></p>
+      <div class="bar"><span data-f="bar"></span></div>
+      <div><strong data-f="raised"></strong> <span class="muted">raised of <span data-f="goal"></span></span></div>
+      <form class="donate">
+        <input name="donorName" placeholder="Your name (optional)" maxlength="80">
+        <input name="amount" type="number" min="1" step="0.01" placeholder="Amount" required>
+        <button type="submit">Donate</button>
+      </form>
+      <div class="error"></div>
+    </div>
+  </template>
+
+  <script>
+    const money = new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD' });
+
+    async function api(path, opts = {}) {
+      const res = await fetch(path, { headers: { 'Content-Type': 'application/json' }, ...opts });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || `Request failed (${res.status})`);
+      return body;
+    }
+
+    function render(list) {
+      const root = document.getElementById('campaigns');
+      root.replaceChildren();
+      if (!list.length) {
+        root.innerHTML = '<p class="muted">No campaigns yet. Start the first one.</p>';
+        return;
+      }
+      const tpl = document.getElementById('campaign-tpl');
+      for (const c of list) {
+        const node = tpl.content.cloneNode(true);
+        const f = (name) => node.querySelector(`[data-f="${name}"]`);
+        f('title').textContent = c.title;
+        f('organizer').textContent = c.organizer;
+        f('description').textContent = c.description;
+        f('raised').textContent = money.format(c.raised);
+        f('goal').textContent = money.format(c.goal);
+        f('bar').style.width = Math.min(100, (c.raised / c.goal) * 100) + '%';
+        const form = node.querySelector('form');
+        const err = node.querySelector('.error');
+        form.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          err.textContent = '';
+          const data = Object.fromEntries(new FormData(form));
+          try {
+            await api(`/api/campaigns/${c.id}/donations`, { method: 'POST', body: JSON.stringify(data) });
+            load();
+          } catch (ex) { err.textContent = ex.message; }
+        });
+        root.appendChild(node);
+      }
+    }
+
+    async function load() {
+      try { render(await api('/api/campaigns')); }
+      catch (ex) { document.getElementById('campaigns').textContent = ex.message; }
+    }
+
+    document.getElementById('create').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const form = e.target;
+      const err = document.getElementById('create-error');
+      err.textContent = '';
+      try {
+        await api('/api/campaigns', { method: 'POST', body: JSON.stringify(Object.fromEntries(new FormData(form))) });
+        form.reset();
+        load();
+      } catch (ex) { err.textContent = ex.message; }
+    });
+
+    load();
+  </script>
+</body>
+</html>

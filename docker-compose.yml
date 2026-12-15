@@ -1,0 +1,30 @@
+# Local development: docker compose up --build  ->  http://localhost:8080
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: crowdfund
+      POSTGRES_PASSWORD: crowdfund-local
+      POSTGRES_DB: crowdfund
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U crowdfund"]
+      interval: 5s
+      retries: 10
+
+  app:
+    build: ./app
+    ports:
+      - "8080:8080"
+    environment:
+      PGHOST: db
+      PGUSER: crowdfund
+      PGPASSWORD: crowdfund-local
+      PGDATABASE: crowdfund
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:

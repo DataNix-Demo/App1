@@ -1,0 +1,20 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: crowdfund
+  namespace: argocd
+spec:
+  description: Crowdfund application environments
+  sourceRepos:
+    - https://github.com/DataNix-Demo/App1.git
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: crowdfund-dev
+    - server: https://kubernetes.default.svc
+      namespace: crowdfund
+  clusterResourceWhitelist:
+    - group: ""
+      kind: Namespace
+  namespaceResourceWhitelist:
+    - group: "*"
+      kind: "*"
