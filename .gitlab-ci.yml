@@ -1,0 +1,227 @@
+include:
+  - template: Jobs/SAST.gitlab-ci.yml
+  - template: Jobs/Secret-Detection.gitlab-ci.yml
+
+stages:
+  - validate
+  - sast
+  - build
+  - test
+  - deploy
+  - dast
+
+default:
+  tags:
+    - EKS_RUNNER_GITLAB
+
+variables:
+  APP_NAME: "crowdfund"
+  APP_DIR: "app-crowdfund"
+  IMAGE_NAME: $CI_REGISTRY_IMAGE
+  IMAGE_TAG: $CI_COMMIT_SHORT_SHA
+  IMAGE_FULL: $CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA
+  GITOPS_DIR: gitops-config
+  GIT_SSL_NO_VERIFY: "true"
+  DAST_TARGET_URL: "http://crowdfund.sandbox.dnixx.comm"
+
+# ==========================================
+# VALIDATE
+# ==========================================
+
+validate:dockerfile:
+  stage: validate
+  image: hadolint/hadolint:latest-alpine
+  script:
+    - hadolint $APP_DIR/Dockerfile
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH'
+
+validate:helm:
+  stage: validate
+  image: alpine/helm:3.14.0
+  script:
+    - helm lint ./$APP_DIR/helm-chart
+    # Render with the sandbox values too, so a bad override fails here and not in Argo CD.
+    - helm template $APP_NAME ./$APP_DIR/helm-chart -f gitops-config/environments/sandbox/$APP_NAME/values.yaml > /dev/null
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH'
+
+# ==========================================
+# SAST - SOURCE CODE SECURITY SCANNING
+# ==========================================
+
+semgrep-sast:
+  stage: sast
+  allow_failure: false
+
+# ==========================================
+# SECRET DETECTION
+# ==========================================
+
+secret_detection:
+  stage: sast
+  allow_failure: false
+  variables:
+    SECRET_DETECTION_HISTORIC_SCAN: "false"
+
+# ==========================================
+# BUILD CONTAINER IMAGE
+# ==========================================
+
+build:image:
+  stage: build
+  image:
+    name: gcr.io/kaniko-project/executor:v1.21.0-debug
+    entrypoint: [""]
+  before_script:
+    - mkdir -p /kaniko/.docker
+    - AUTH=$(echo -n "$CI_REGISTRY_USER:$CI_REGISTRY_PASSWORD" | base64 | tr -d '\n')
+    - printf '{"auths":{"%s":{"auth":"%s"}}}' "$CI_REGISTRY" "$AUTH" > /kaniko/.docker/config.json
+  script:
+    - |
+      /kaniko/executor \
+        --context "$CI_PROJECT_DIR/$APP_DIR" \
+        --dockerfile "$CI_PROJECT_DIR/$APP_DIR/Dockerfile" \
+        --destination "$IMAGE_FULL" \
+        --destination "$IMAGE_NAME:latest" \
+        --skip-tls-verify
+  rules:
+    - if: '$CI_COMMIT_BRANCH'
+
+# ==========================================
+# UNIT TEST
+# ==========================================
+
+test:unit:
+  stage: test
+  image: node:24-alpine
+  script:
+    - cd $APP_DIR
+    - npm ci
+    - npm test
+  needs: []
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH'
+
+test:image:
+  stage: test
+  image: $IMAGE_FULL
+  script:
+    - node --check /app/src/server.js
+  needs:
+    - build:image
+  rules:
+    - if: '$CI_COMMIT_BRANCH'
+
+# ==========================================
+# CONTAINER VULNERABILITY SCANNING
+# ==========================================
+
+test:scan:
+  stage: test
+  image:
+    name: aquasec/trivy:latest
+    entrypoint: [""]
+  variables:
+    TRIVY_USERNAME: $CI_REGISTRY_USER
+    TRIVY_PASSWORD: $CI_REGISTRY_PASSWORD
+    TRIVY_INSECURE: "true"
+  script:
+    - |
+      trivy image \
+        --exit-code 0 \
+        --severity HIGH,CRITICAL \
+        --format json \
+        --output trivy-report.json \
+        --no-progress "$IMAGE_FULL"
+    - |
+      trivy image \
+        --exit-code 1 \
+        --severity CRITICAL \
+        --no-progress "$IMAGE_FULL"
+  artifacts:
+    when: always
+    paths:
+      - trivy-report.json
+    expire_in: 30 days
+  needs:
+    - build:image
+  rules:
+    - if: '$CI_COMMIT_BRANCH'
+
+# ==========================================
+# DEPLOY THROUGH GITOPS AND ARGOCD
+# ==========================================
+
+deploy:sandbox:
+  stage: deploy
+  image: alpine:3.19
+  before_script:
+    - apk add --no-cache git yq
+    - git config --global user.email "gitlab-ci@${CI_SERVER_HOST}"
+    - git config --global user.name "GitLab CI Bot"
+    - git config --global credential.helper store
+    - echo "https://${GITOPS_DEPLOY_USER}:${GITOPS_DEPLOY_TOKEN}@${CI_SERVER_HOST}" > ~/.git-credentials
+    - git clone "https://${CI_SERVER_HOST}/${GITOPS_REPO_PATH}.git" "$GITOPS_DIR"
+  script:
+    - cd "$GITOPS_DIR"
+    - VALUES_FILE="environments/sandbox/${APP_NAME}/values.yaml"
+    - yq -i '.image.tag = strenv(IMAGE_TAG)' "$VALUES_FILE"
+    - git add "$VALUES_FILE"
+    - |
+      if git diff --cached --quiet; then
+        echo "Image tag already up to date"
+      else
+        git commit -m "ci bump ${APP_NAME} image to ${IMAGE_TAG} [skip ci]"
+        git push origin main
+      fi
+  environment:
+    name: sandbox/crowdfund
+    url: http://crowdfund.sandbox.dnixx.comm
+  needs:
+    - build:image
+    - test:unit
+    - test:image
+    - test:scan
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+      when: manual
+  allow_failure: false
+
+# ==========================================
+# DAST - RUNNING APPLICATION SECURITY SCAN
+# ==========================================
+
+dast:scan:
+  stage: dast
+  image:
+    name: ghcr.io/zaproxy/zaproxy:stable
+    entrypoint: [""]
+  script:
+    - mkdir -p /zap/wrk
+    - |
+      scan_status=0
+
+      zap-baseline.py \
+        -t "$DAST_TARGET_URL" \
+        -r dast-report.html \
+        -J dast-report.json || scan_status=$?
+
+      cp /zap/wrk/dast-report.* "$CI_PROJECT_DIR/"
+
+      exit "$scan_status"
+  artifacts:
+    when: always
+    paths:
+      - dast-report.html
+      - dast-report.json
+    expire_in: 30 days
+  allow_failure:
+    exit_codes:
+      - 2
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+      when: manual

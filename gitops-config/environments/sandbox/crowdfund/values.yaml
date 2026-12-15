@@ -1,0 +1,40 @@
+# gitops-config/environments/sandbox/crowdfund/values.yaml
+#
+# Folder name must match APP_NAME in .gitlab-ci.yml.
+#
+# DO NOT manually edit `image.tag` – CI owns this field.
+# Everything else is safe to edit and commit directly.
+
+replicaCount: 1
+image:
+  repository: registry.dnixx.comm:5050/sandbox/crowdfund
+  tag: "latest"
+  pullPolicy: Always
+imagePullSecrets:
+  - name: gitlab-registry-secret
+service:
+  type: ClusterIP
+  port: 80
+  targetPort: 8080
+ingress:
+  enabled: true
+  className: nginx
+  host: crowdfund.sandbox.dnixx.comm
+  tls: false
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: 250m
+    memory: 256Mi
+env:
+  APP_ENV: sandbox
+  LOG_LEVEL: debug
+autoscaling:
+  enabled: false
+database:
+  existingSecret: crowdfund-db
+postgresql:
+  enabled: true
+  storage: 5Gi

@@ -1,0 +1,68 @@
+# helm-chart/values.yaml – base defaults only
+# Do not put environment-specific values here.
+# Those live in gitops-config/environments/<env>/crowdfund/values.yaml
+
+replicaCount: 1
+
+image:
+  repository: ""
+  pullPolicy: Always
+  tag: "latest"
+
+imagePullSecrets:
+  - name: gitlab-registry-secret
+
+nameOverride: ""
+fullnameOverride: ""
+
+service:
+  type: ClusterIP
+  port: 80
+  targetPort: 8080
+
+ingress:
+  enabled: false
+  className: nginx
+  host: ""
+  tls: false
+  tlsSecretName: ""
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: 250m
+    memory: 256Mi
+
+env:
+  APP_ENV: base
+  LOG_LEVEL: info
+
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 5
+  targetCPUUtilizationPercentage: 70
+
+# Database connection.
+# The Secret is NOT created by this chart (no passwords in Git). Create it once
+# per namespace with keys: username, password, database. See README.
+database:
+  existingSecret: crowdfund-db
+  # Leave host empty to use the in-cluster Postgres below.
+  # Set it (and postgresql.enabled=false) to use a managed database such as RDS.
+  host: ""
+  port: 5432
+
+postgresql:
+  enabled: true
+  image: postgres:16-alpine
+  storage: 5Gi
+  storageClassName: ""
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 512Mi

@@ -1,0 +1,78 @@
+{{- if .Values.postgresql.enabled }}
+# Single-instance Postgres for sandbox use. No backups or HA: for production,
+# set postgresql.enabled=false and point database.host at a managed database.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "app.postgresName" . }}
+spec:
+  clusterIP: None
+  selector:
+    app: {{ include "app.postgresName" . }}
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: 5432
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ include "app.postgresName" . }}
+  labels:
+    app: {{ include "app.postgresName" . }}
+spec:
+  serviceName: {{ include "app.postgresName" . }}
+  replicas: 1
+  selector:
+    matchLabels:
+      app: {{ include "app.postgresName" . }}
+  template:
+    metadata:
+      labels:
+        app: {{ include "app.postgresName" . }}
+    spec:
+      containers:
+        - name: postgres
+          image: {{ .Values.postgresql.image }}
+          ports:
+            - name: postgres
+              containerPort: 5432
+          env:
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.database.existingSecret }}
+                  key: username
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.database.existingSecret }}
+                  key: password
+            - name: POSTGRES_DB
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.database.existingSecret }}
+                  key: database
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "pg_isready -U \"$POSTGRES_USER\""]
+            periodSeconds: 10
+          resources:
+            {{- toYaml .Values.postgresql.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        {{- with .Values.postgresql.storageClassName }}
+        storageClassName: {{ . }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.postgresql.storage }}
+{{- end }}

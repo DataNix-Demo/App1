@@ -1,0 +1,45 @@
+# runner/runner-values.yaml
+# Install once – shared between SandBox and Production.
+#
+# helm repo add gitlab https://charts.gitlab.io
+# helm repo update
+# kubectl create namespace gitlab-runner
+# helm install gitlab-runner gitlab/gitlab-runner \
+#   -n gitlab-runner \
+#   -f runner-values.yaml \
+#   --set runnerToken="$GITLAB_RUNNER_TOKEN"
+#
+# Never commit the runner token. Pass it with --set (above) or a Kubernetes
+# Secret (runners.secret). Get it from GitLab Admin → CI/CD → Runners →
+# New instance runner, with tag EKS_RUNNER_GITLAB.
+
+gitlabUrl: https://dnixxgitlab.dnixx.comm    # ← UPDATE
+runnerToken: ""                               # ← supplied at install time, see above
+
+unregisterRunners: true
+
+certsSecretName: "gitlab-registry-cert"
+
+envVars:
+  - name: CI_SERVER_TLS_VERIFY
+    value: "false"
+
+runners:
+  tags: "EKS_RUNNER_GITLAB"
+  protected: true
+  privileged: true
+  env:
+    CI_SERVER_TLS_VERIFY: "false"
+  config: |
+    [[runners]]
+      tls-skip-verify = true
+      [runners.kubernetes]
+        namespace = "gitlab-runner"
+        image = "ubuntu:22.04"
+        privileged = true
+        [[runners.kubernetes.volumes.empty_dir]]
+          name = "docker-certs"
+          mount_path = "/certs/client"
+          medium = "Memory"
+      [runners.docker]
+        insecure_registries = ["registry.dnixx.comm:5050"]

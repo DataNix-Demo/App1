@@ -9,8 +9,8 @@ app.use(express.json({ limit: '100kb' }));
 app.use(express.static(path.join(__dirname, '..', 'public')));
 
 // Liveness: the process is up. Readiness: it can reach the database.
-app.get('/healthz', (req, res) => res.json({ status: 'ok' }));
-app.get('/readyz', async (req, res) => {
+app.get('/health', (req, res) => res.json({ status: 'ok' }));
+app.get('/ready', async (req, res) => {
   try {
     await pool.query('SELECT 1');
     res.json({ status: 'ready' });

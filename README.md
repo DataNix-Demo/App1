@@ -1,77 +1,112 @@
-# Crowdfund — crowdfunding app template
+# Crowdfund – SandBox Setup Package
 
-A minimal crowdfunding app (campaigns with goals, donations, progress), packaged for
-Kubernetes and deployed by **Argo CD** using GitOps.
-
-```
-app/                 Node.js 22 + Express 5 API and static frontend, Postgres storage
-k8s/base/            Deployment, Service, HPA, Ingress, ConfigMap, Postgres StatefulSet
-k8s/overlays/dev     namespace crowdfund-dev, 1–2 replicas, generated dev DB secret
-k8s/overlays/prod    namespace crowdfund, 3–10 replicas, TLS, external DB secret
-argocd/              AppProject, dev + prod Applications, app-of-apps root
-.github/workflows/   CI: test, render manifests, build & push image, bump dev tag
-docker-compose.yml   Local development
-```
-
-## How deployment flows
+A crowdfunding app (campaigns with goals, donations, progress) built on the SandBox
+GitLab → GitOps → Argo CD template.
 
 ```
-push to main ─► CI tests ─► image ghcr.io/datanix-demo/app1:<sha>
-                         └► CI commits new tag to k8s/overlays/dev ─► Argo CD auto-syncs dev
-promote: set the same <sha> in k8s/overlays/prod, merge ─► sync crowdfund-prod in Argo CD
+.gitlab-ci.yml            validate → sast → build → test → deploy → dast
+app-crowdfund/            Node.js 24 + Express 5 app, Dockerfile, unit tests
+  helm-chart/             Deployment, Service, Ingress, HPA, optional Postgres
+argocd/                   Argo CD Application (multi-source: chart + gitops values)
+runner/                   GitLab runner Helm values (token supplied at install)
+gitops-config/            Contents for the shared SandBox/gitops-config repo
+docker-compose.yml        Local development
 ```
+
+## How a change reaches the cluster
+
+```
+push to main ─► lint, SAST, secret scan ─► kaniko build <short-sha> ─► unit tests + trivy
+            ─► deploy:sandbox (manual) writes image.tag into gitops-config
+            ─► Argo CD sees the commit and syncs namespace `sandbox`
+            ─► dast:scan (manual) runs ZAP against the live URL
+```
+
+## What to create in GitLab
+
+  SandBox / crowdfund        ← this repo, minus the gitops-config/ folder
+  SandBox / gitops-config    ← contents of gitops-config/ (shared by all apps)
+
+## Setup order
+
+Step 1 – Create SandBox/crowdfund and SandBox/gitops-config in GitLab
+
+Step 2 – Push files
+  Push everything except gitops-config/ into SandBox/crowdfund
+  Push the contents of gitops-config/ into SandBox/gitops-config
+
+Step 3 – Create deploy token
+  SandBox/gitops-config → Settings → Repository → Deploy tokens
+  Name: sandbox-ci-writer
+  Scopes: read_repository + write_repository
+
+Step 4 – Add CI/CD variables to SandBox/crowdfund
+  Settings → CI/CD → Variables:
+  GITOPS_DEPLOY_USER  = sandbox-ci-writer        Protected: YES  Masked: NO
+  GITOPS_DEPLOY_TOKEN = (token from step 3)      Protected: YES  Masked: YES
+  GITOPS_REPO_PATH    = sandbox/gitops-config    Protected: NO   Masked: NO
+
+Step 5 – Protect main branch
+  SandBox/crowdfund → Settings → Repository → Protected branches
+  main → Allowed to push: No one → Allowed to merge: Maintainers
+
+Step 6 – Install GitLab runner (once – shared with Production)
+  Edit runner/runner-values.yaml → set gitlabUrl. Do not put the token in the file.
+  kubectl create namespace gitlab-runner
+  helm install gitlab-runner gitlab/gitlab-runner -n gitlab-runner \
+    -f runner/runner-values.yaml --set runnerToken="$GITLAB_RUNNER_TOKEN"
+
+Step 7 – Create registry pull secret
+  kubectl create namespace sandbox
+  kubectl create secret docker-registry gitlab-registry-secret \
+    --docker-server=registry.dnixx.comm:5050 \
+    --docker-username=<your-username> \
+    --docker-password=<personal-access-token-read_registry> \
+    -n sandbox
+
+Step 8 – Create the database secret (new for this app)
+  The chart never stores passwords in Git; it reads this Secret:
+  kubectl create secret generic crowdfund-db -n sandbox \
+    --from-literal=username=crowdfund \
+    --from-literal=password="$(openssl rand -base64 24)" \
+    --from-literal=database=crowdfund
+
+Step 9 – Install ArgoCD (once – shared with Production)
+  kubectl create namespace argocd
+  kubectl apply -n argocd -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml
+  kubectl wait --for=condition=Ready pods --all -n argocd --timeout=180s
+  kubectl get secret argocd-initial-admin-secret -n argocd -o jsonpath="{.data.password}" | base64 -d && echo
+  kubectl port-forward svc/argocd-server -n argocd 8080:443
+
+Step 10 – Connect both repos to ArgoCD
+  argocd login <argocd-url> --username admin --insecure
+  argocd repo add https://dnixxgitlab.dnixx.comm/sandbox/gitops-config.git \
+    --username sandbox-ci-writer --password <token-from-step-3> --insecure-skip-server-verification
+  argocd repo add https://dnixxgitlab.dnixx.comm/sandbox/crowdfund.git \
+    --username <user> --password <read_repository-token> --insecure-skip-server-verification
+
+Step 11 – Apply ArgoCD manifest
+  kubectl apply -f argocd/argocd-app-sandbox.yaml -n argocd
+  Then in ArgoCD UI → crowdfund-sandbox → Sync (first time only)
+
+App URL: http://crowdfund.sandbox.dnixx.comm
+
+## Configuration
+
+Environment values live in `gitops-config/environments/sandbox/crowdfund/values.yaml`.
+CI owns `image.tag`; edit everything else directly.
+
+| Value | Default | Notes |
+| --- | --- | --- |
+| `postgresql.enabled` | `true` | Single in-cluster Postgres, no backups. Use for sandbox only. |
+| `database.host` | `""` | Set to a managed DB (e.g. RDS) and disable `postgresql` for production. |
+| `database.existingSecret` | `crowdfund-db` | Keys: `username`, `password`, `database`. |
+| `autoscaling.enabled` | `false` | Turns on an HPA and stops pinning `replicaCount`. |
 
 ## Run locally
 
-```bash
-docker compose up --build
-```
-
-Open http://localhost:8080. Unit tests: `cd app && npm ci && npm test`.
-
-## Deploy to a cluster with Argo CD
-
-Prerequisites: a cluster with Argo CD in the `argocd` namespace and an NGINX ingress
-controller (or change `ingressClassName` in `k8s/base/app.yaml`).
-
-1. **Replace placeholders.** Set your hostnames in `k8s/overlays/*/kustomization.yaml`
-   (`*.example.com`). If you fork the repo, update `repoURL` in `argocd/` and the image
-   name in `k8s/` and `.github/workflows/ci.yaml`.
-2. **Let the cluster pull the image.** GHCR packages start private. Either make the
-   `app1` package public (GitHub → Packages → Settings), or create a pull secret in each
-   namespace and add `imagePullSecrets` to the Deployment.
-3. **Give Argo CD repo access** if the repo is private:
-   ```bash
-   argocd repo add https://github.com/DataNix-Demo/App1.git --username <user> --password <github-token>
-   ```
-4. **Create the production secret** (dev generates its own):
-   ```bash
-   kubectl create namespace crowdfund
-   kubectl -n crowdfund create secret generic crowdfund-db \
-     --from-literal=username=crowdfund \
-     --from-literal=password="$(openssl rand -base64 24)" \
-     --from-literal=database=crowdfund
-   ```
-   For real use, manage this with Sealed Secrets or External Secrets instead.
-5. **Bootstrap Argo CD** (app-of-apps):
-   ```bash
-   kubectl apply -n argocd -f argocd/root-app.yaml
-   ```
-   Dev syncs automatically. Prod is manual:
-   ```bash
-   argocd app sync crowdfund-prod
-   ```
-
-The Argo CD Applications track the `main` branch. CI builds and bumps the image only on
-pushes to `main`.
-
-## Before taking real money
-
-Donations are recorded as pledges only. To accept payments, integrate a provider (for
-example Stripe Checkout), and update `raised_cents` from its webhook confirmation rather
-than from the donate endpoint. Also add authentication for campaign organizers, rate
-limiting, and a managed/backed-up Postgres (the in-cluster StatefulSet is a single
-instance with no backups).
+  docker compose up --build        → http://localhost:8080
+  cd app-crowdfund && npm ci && npm test
 
 ## API
 
@@ -79,6 +114,18 @@ instance with no backups).
 | --- | --- | --- |
 | GET | `/api/campaigns` | |
 | POST | `/api/campaigns` | `{ title, organizer, goal, description? }` |
-| GET | `/api/campaigns/:id` | returns campaign + recent donations |
+| GET | `/api/campaigns/:id` | campaign + recent donations |
 | POST | `/api/campaigns/:id/donations` | `{ amount, donorName?, message? }` |
-| GET | `/healthz`, `/readyz` | liveness / readiness (DB check) |
+| GET | `/health`, `/ready` | liveness / readiness (DB check) |
+
+## Before taking real money
+
+Donations are recorded as pledges only. Integrate a payment provider (for example Stripe
+Checkout) and update `raised_cents` from its webhook confirmation, add organizer
+authentication and rate limiting, and move to a managed, backed-up Postgres.
+
+## Adding a second app
+
+Copy `app-crowdfund/`, rename it, update `APP_NAME`/`APP_DIR` in `.gitlab-ci.yml`, add
+`gitops-config/environments/sandbox/<app>/values.yaml`, and copy
+`argocd/argocd-app-sandbox.yaml` with the names and paths changed.
