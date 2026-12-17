@@ -1,8 +1,9 @@
 # argocd/project.yaml
 # Apply once, before the Applications: kubectl apply -f project.yaml -n argocd
 #
-# Limits the springfund Applications to their two repos and two namespaces,
-# so a bad values file cannot deploy elsewhere or create cluster-wide objects.
+# Limits the springfund Application to its two repos and the sandbox
+# namespace, so a bad values file cannot deploy elsewhere or create
+# cluster-wide objects.
 
 apiVersion: argoproj.io/v1alpha1
 kind: AppProject
@@ -12,15 +13,13 @@ metadata:
   finalizers:
     - resources-finalizer.argocd.argoproj.io
 spec:
-  description: Springfund app (sandbox and production)
+  description: Springfund app (sandbox)
   sourceRepos:
     - https://dnixxgitlab.dnixx.comm/sandbox/springfund.git
     - https://dnixxgitlab.dnixx.comm/sandbox/gitops-config.git
   destinations:
     - server: https://kubernetes.default.svc
       namespace: sandbox
-    - server: https://kubernetes.default.svc
-      namespace: production
   clusterResourceWhitelist:
     - group: ""
       kind: Namespace

@@ -9,7 +9,6 @@ stages:
   - test
   - deploy
   - dast
-  - promote
 
 default:
   tags:
@@ -24,7 +23,6 @@ variables:
   GITOPS_DIR: gitops-config
   GIT_SSL_NO_VERIFY: "true"
   DAST_TARGET_URL: "http://springfund.sandbox.dnixx.comm"
-  PROD_URL: "https://springfund.dnixx.comm"
 
 # ==========================================
 # VALIDATE
@@ -44,12 +42,20 @@ validate:helm:
   image: alpine/helm:3.14.0
   script:
     - helm lint ./$APP_DIR/helm-chart
-    # Render with the sandbox values too, so a bad override fails here and not in Argo CD.
+    # Render the chart so template errors fail here and not in Argo CD.
+    # gitops-config lives in its own repo, so use its sandbox values only if a
+    # copy is present in this repo; otherwise render with test values.
     - |
-      for env in sandbox production; do
-        echo "Rendering $env"
-        helm template $APP_NAME ./$APP_DIR/helm-chart -f gitops-config/environments/$env/$APP_NAME/values.yaml > /dev/null
-      done
+      VALUES="gitops-config/environments/sandbox/$APP_NAME/values.yaml"
+      if [ -f "$VALUES" ]; then
+        helm template $APP_NAME ./$APP_DIR/helm-chart -f "$VALUES" > /dev/null
+      else
+        helm template $APP_NAME ./$APP_DIR/helm-chart \
+          --set image.repository="$CI_REGISTRY_IMAGE" \
+          --set image.tag="$CI_COMMIT_SHORT_SHA" \
+          --set ingress.enabled=true \
+          --set ingress.host="$APP_NAME.sandbox.example.com" > /dev/null
+      fi
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
     - if: '$CI_COMMIT_BRANCH'
@@ -247,27 +253,3 @@ dast:scan:
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
       when: manual
 
-# ==========================================
-# PROMOTE TO PRODUCTION
-# ==========================================
-# Promotes the exact image this pipeline deployed to sandbox, and only after
-# the DAST scan has run against it. Make `production` a protected environment
-# (Settings → CI/CD → Protected environments) with required approvers.
-
-deploy:production:
-  extends: .gitops
-  stage: promote
-  variables:
-    TARGET_ENV: production
-  environment:
-    name: production/springfund
-    url: $PROD_URL
-    deployment_tier: production
-  needs:
-    - deploy:sandbox
-    - dast:scan
-  resource_group: gitops-production-springfund
-  rules:
-    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
-      when: manual
-  allow_failure: false
