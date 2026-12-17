@@ -1,0 +1,11 @@
+# ZAP DAST rules – edit this file to change how the dast:scan job treats findings.
+#
+# One rule per line:   <rule-id>  <ACTION>  <description>
+#   ACTION is IGNORE, WARN or FAIL
+#     IGNORE  hide the finding
+#     WARN    report it, job shows "allowed to fail" (the default for every rule)
+#     FAIL    report it and fail the pipeline
+# Rule ids and names are printed in the job log, e.g. "WARN-NEW: Non-Storable Content [10049]".
+# Lines starting with # are comments. Use spaces, not tabs.
+
+10049  IGNORE  Non-Storable Content (the app sends Cache-Control: no-store on purpose)

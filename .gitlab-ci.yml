@@ -229,10 +229,11 @@ dast:scan:
     entrypoint: [""]
   script:
     - mkdir -p /zap/wrk
-    # Rules to ignore: tab-separated "id<TAB>IGNORE<TAB>(name)".
-    # 10049 Non-Storable Content: the app sends Cache-Control: no-store on
-    # purpose, so this warning is expected.
-    - printf '10049\tIGNORE\t(Non-Storable Content)\n' > /zap/wrk/zap-rules.tsv
+    # Edit dast/zap-rules.txt to IGNORE, WARN or FAIL specific ZAP findings.
+    # It is converted here to the tab-separated format ZAP reads.
+    - |
+      awk '!/^[[:space:]]*(#|$)/ { id=$1; act=toupper($2); $1=""; $2=""; sub(/^[[:space:]]+/, ""); printf "%s\t%s\t(%s)\n", id, act, $0 }' dast/zap-rules.txt > /zap/wrk/zap-rules.tsv
+      cat /zap/wrk/zap-rules.tsv
     - |
       scan_status=0
 
