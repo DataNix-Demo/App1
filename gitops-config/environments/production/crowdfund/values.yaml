@@ -1,0 +1,76 @@
+# gitops-config/environments/production/crowdfund/values.yaml
+#
+# Folder name must match APP_NAME in .gitlab-ci.yml.
+#
+# DO NOT manually edit `image.tag` – CI owns this field. The deploy:production
+# job copies the tag that is currently running in sandbox, so production only
+# ever runs an image that sandbox has already run.
+# Everything else is safe to edit and commit (through a merge request).
+
+replicaCount: 2
+image:
+  repository: registry.dnixx.comm:5050/sandbox/crowdfund
+  tag: "latest"
+  pullPolicy: IfNotPresent
+imagePullSecrets:
+  - name: gitlab-registry-secret
+service:
+  type: ClusterIP
+  port: 80
+  targetPort: 8080
+ingress:
+  enabled: true
+  className: nginx
+  host: crowdfund.dnixx.comm                        # ← UPDATE
+  tls: true
+  tlsSecretName: crowdfund-tls
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod  # ← UPDATE or remove if TLS is provided another way
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/proxy-body-size: "1m"
+    # Per-client-IP rate limit at the edge (the app has no auth yet).
+    nginx.ingress.kubernetes.io/limit-rps: "10"
+    nginx.ingress.kubernetes.io/limit-burst-multiplier: "3"
+resources:
+  requests:
+    cpu: 200m
+    memory: 192Mi
+  limits:
+    cpu: 500m
+    memory: 384Mi
+env:
+  APP_ENV: production
+  LOG_LEVEL: info
+  PG_POOL_MAX: "10"
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 6
+  targetCPUUtilizationPercentage: 70
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+topologySpreadConstraints:
+  - maxSkew: 1
+    topologyKey: topology.kubernetes.io/zone
+    whenUnsatisfiable: ScheduleAnyway
+    labelSelector:
+      matchLabels:
+        app: crowdfund
+  - maxSkew: 1
+    topologyKey: kubernetes.io/hostname
+    whenUnsatisfiable: ScheduleAnyway
+    labelSelector:
+      matchLabels:
+        app: crowdfund
+networkPolicy:
+  enabled: true
+  ingressNamespace: ingress-nginx                   # ← namespace of your ingress controller
+# Managed, backed-up database (e.g. RDS). No in-cluster Postgres in production.
+database:
+  existingSecret: crowdfund-db
+  host: crowdfund-prod.CHANGE-ME.rds.amazonaws.com  # ← UPDATE
+  port: 5432
+  sslmode: require
+postgresql:
+  enabled: false

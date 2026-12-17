@@ -1,6 +1,6 @@
 # argocd/argocd-app-sandbox.yaml
 # Apply once: kubectl apply -f argocd-app-sandbox.yaml -n argocd
-# Update both repoURLs before applying.
+# Requires argocd/project.yaml to be applied first. Update both repoURLs before applying.
 
 apiVersion: argoproj.io/v1alpha1
 kind: Application
@@ -10,7 +10,7 @@ metadata:
   finalizers:
     - resources-finalizer.argocd.argoproj.io
 spec:
-  project: default
+  project: crowdfund
   sources:
     - repoURL: https://dnixxgitlab.dnixx.comm/sandbox/crowdfund.git
       targetRevision: main

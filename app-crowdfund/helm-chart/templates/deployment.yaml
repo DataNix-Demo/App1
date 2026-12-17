@@ -1,33 +1,68 @@
+{{- if and .Values.postgresql.enabled .Values.database.host }}
+{{- fail "Set either postgresql.enabled=true or database.host, not both." }}
+{{- end }}
+{{- if and (not .Values.postgresql.enabled) (not .Values.database.host) }}
+{{- fail "database.host is required when postgresql.enabled=false." }}
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: {{ include "app.fullname" . }}
   labels:
-    app: {{ include "app.fullname" . }}
-    env: {{ .Values.env.APP_ENV | default "unknown" | quote }}
+    {{- include "app.labels" . | nindent 4 }}
 spec:
   {{- if not .Values.autoscaling.enabled }}
   replicas: {{ .Values.replicaCount }}
   {{- end }}
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 25%
+      maxUnavailable: 0
   selector:
     matchLabels:
       app: {{ include "app.fullname" . }}
   template:
     metadata:
       labels:
-        app: {{ include "app.fullname" . }}
+        {{- include "app.labels" . | nindent 8 }}
       annotations:
         deploy.image/tag: {{ .Values.image.tag | quote }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
     spec:
+      serviceAccountName: {{ include "app.serviceAccountName" . }}
+      automountServiceAccountToken: false
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
       {{- end }}
+      terminationGracePeriodSeconds: 30
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
         seccompProfile:
           type: RuntimeDefault
+      {{- with .Values.topologySpreadConstraints }}
+      topologySpreadConstraints:
+        {{- tpl (toYaml .) $ | nindent 8 }}
+      {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       containers:
         - name: {{ .Chart.Name }}
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
@@ -43,6 +78,10 @@ spec:
               value: {{ include "app.dbHost" . | quote }}
             - name: PGPORT
               value: {{ .Values.database.port | quote }}
+            {{- with .Values.database.sslmode }}
+            - name: PGSSLMODE
+              value: {{ . | quote }}
+            {{- end }}
             - name: PGUSER
               valueFrom:
                 secretKeyRef:
@@ -62,19 +101,32 @@ spec:
             - name: {{ $key }}
               value: {{ $val | quote }}
             {{- end }}
+          # Startup covers the DB migration on boot; liveness only starts after it.
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 5
+            failureThreshold: 24
           livenessProbe:
             httpGet:
               path: /health
               port: http
-            initialDelaySeconds: 10
             periodSeconds: 15
+            timeoutSeconds: 3
             failureThreshold: 3
           readinessProbe:
             httpGet:
               path: /ready
               port: http
-            initialDelaySeconds: 5
             periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          # Give the ingress time to stop routing here before the process exits.
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sleep", "5"]
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
           securityContext:
@@ -82,3 +134,10 @@ spec:
             readOnlyRootFilesystem: true
             capabilities:
               drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi

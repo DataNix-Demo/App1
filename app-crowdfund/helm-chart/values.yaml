@@ -15,6 +15,14 @@ imagePullSecrets:
 nameOverride: ""
 fullnameOverride: ""
 
+serviceAccount:
+  create: true
+  name: ""
+  # e.g. eks.amazonaws.com/role-arn for IRSA, if the app ever needs AWS access
+  annotations: {}
+
+podAnnotations: {}
+
 service:
   type: ClusterIP
   port: 80
@@ -26,6 +34,7 @@ ingress:
   host: ""
   tls: false
   tlsSecretName: ""
+  annotations: {}
 
 resources:
   requests:
@@ -45,6 +54,26 @@ autoscaling:
   maxReplicas: 5
   targetCPUUtilizationPercentage: 70
 
+# Enable together with replicaCount / minReplicas >= 2.
+podDisruptionBudget:
+  enabled: false
+  minAvailable: 1
+  maxUnavailable: ""
+
+# Spread replicas across nodes and zones. Rendered through `tpl`, so the
+# selector can reference the release.
+topologySpreadConstraints: []
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+# Requires a CNI that enforces NetworkPolicy (e.g. VPC CNI with network
+# policy enabled, Calico, Cilium).
+networkPolicy:
+  enabled: false
+  ingressNamespace: ingress-nginx
+
 # Database connection.
 # The Secret is NOT created by this chart (no passwords in Git). Create it once
 # per namespace with keys: username, password, database. See README.
@@ -54,6 +83,8 @@ database:
   # Set it (and postgresql.enabled=false) to use a managed database such as RDS.
   host: ""
   port: 5432
+  # libpq sslmode: "" (driver default), "require", "verify-full", ...
+  sslmode: ""
 
 postgresql:
   enabled: true

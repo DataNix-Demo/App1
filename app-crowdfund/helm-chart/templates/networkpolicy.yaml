@@ -1,0 +1,45 @@
+{{- if .Values.networkPolicy.enabled }}
+# App pods: accept HTTP only from the ingress controller's namespace.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "app.fullname" . }}
+  labels:
+    {{- include "app.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app: {{ include "app.fullname" . }}
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.networkPolicy.ingressNamespace }}
+      ports:
+        - port: {{ .Values.service.targetPort }}
+          protocol: TCP
+{{- if .Values.postgresql.enabled }}
+---
+# In-cluster Postgres: accept connections only from this app's pods.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "app.postgresName" . }}
+  labels:
+    {{- include "app.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app: {{ include "app.postgresName" . }}
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: {{ include "app.fullname" . }}
+      ports:
+        - port: 5432
+          protocol: TCP
+{{- end }}
+{{- end }}

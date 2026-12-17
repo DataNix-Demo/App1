@@ -1,0 +1,20 @@
+{{- if .Values.podDisruptionBudget.enabled }}
+# Keeps at least one pod up during node drains and cluster upgrades.
+# Only useful with 2+ replicas; with 1 replica it would block drains.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "app.fullname" . }}
+  labels:
+    {{- include "app.labels" . | nindent 4 }}
+spec:
+  {{- with .Values.podDisruptionBudget.minAvailable }}
+  minAvailable: {{ . }}
+  {{- end }}
+  {{- with .Values.podDisruptionBudget.maxUnavailable }}
+  maxUnavailable: {{ . }}
+  {{- end }}
+  selector:
+    matchLabels:
+      app: {{ include "app.fullname" . }}
+{{- end }}

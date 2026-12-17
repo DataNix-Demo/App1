@@ -9,6 +9,7 @@ stages:
   - test
   - deploy
   - dast
+  - promote
 
 default:
   tags:
@@ -23,6 +24,7 @@ variables:
   GITOPS_DIR: gitops-config
   GIT_SSL_NO_VERIFY: "true"
   DAST_TARGET_URL: "http://crowdfund.sandbox.dnixx.comm"
+  PROD_URL: "https://crowdfund.dnixx.comm"
 
 # ==========================================
 # VALIDATE
@@ -43,7 +45,11 @@ validate:helm:
   script:
     - helm lint ./$APP_DIR/helm-chart
     # Render with the sandbox values too, so a bad override fails here and not in Argo CD.
-    - helm template $APP_NAME ./$APP_DIR/helm-chart -f gitops-config/environments/sandbox/$APP_NAME/values.yaml > /dev/null
+    - |
+      for env in sandbox production; do
+        echo "Rendering $env"
+        helm template $APP_NAME ./$APP_DIR/helm-chart -f gitops-config/environments/$env/$APP_NAME/values.yaml > /dev/null
+      done
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
     - if: '$CI_COMMIT_BRANCH'
@@ -156,8 +162,7 @@ test:scan:
 # DEPLOY THROUGH GITOPS AND ARGOCD
 # ==========================================
 
-deploy:sandbox:
-  stage: deploy
+.gitops:
   image: alpine:3.19
   before_script:
     - apk add --no-cache git yq
@@ -168,16 +173,31 @@ deploy:sandbox:
     - git clone "https://${CI_SERVER_HOST}/${GITOPS_REPO_PATH}.git" "$GITOPS_DIR"
   script:
     - cd "$GITOPS_DIR"
-    - VALUES_FILE="environments/sandbox/${APP_NAME}/values.yaml"
+    - VALUES_FILE="environments/${TARGET_ENV}/${APP_NAME}/values.yaml"
+    - test -f "$VALUES_FILE" || { echo "Missing $VALUES_FILE"; exit 1; }
     - yq -i '.image.tag = strenv(IMAGE_TAG)' "$VALUES_FILE"
     - git add "$VALUES_FILE"
     - |
       if git diff --cached --quiet; then
-        echo "Image tag already up to date"
-      else
-        git commit -m "ci bump ${APP_NAME} image to ${IMAGE_TAG} [skip ci]"
-        git push origin main
+        echo "${TARGET_ENV} already on ${IMAGE_TAG}"
+        exit 0
       fi
+      git commit -m "ci: ${TARGET_ENV} ${APP_NAME} -> ${IMAGE_TAG} [skip ci]"
+      # gitops-config is shared by every app, so another pipeline may push
+      # first. Rebase onto it and retry instead of failing the deploy.
+      for attempt in 1 2 3 4 5; do
+        if git push origin HEAD:main; then exit 0; fi
+        echo "Push rejected (attempt $attempt), rebasing"
+        sleep $((attempt * 2))
+        git pull --rebase origin main
+      done
+      echo "Could not push to gitops-config"; exit 1
+
+deploy:sandbox:
+  extends: .gitops
+  stage: deploy
+  variables:
+    TARGET_ENV: sandbox
   environment:
     name: sandbox/crowdfund
     url: http://crowdfund.sandbox.dnixx.comm
@@ -186,6 +206,7 @@ deploy:sandbox:
     - test:unit
     - test:image
     - test:scan
+  resource_group: gitops-sandbox-crowdfund
   rules:
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
       when: manual
@@ -225,3 +246,28 @@ dast:scan:
   rules:
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
       when: manual
+
+# ==========================================
+# PROMOTE TO PRODUCTION
+# ==========================================
+# Promotes the exact image this pipeline deployed to sandbox, and only after
+# the DAST scan has run against it. Make `production` a protected environment
+# (Settings → CI/CD → Protected environments) with required approvers.
+
+deploy:production:
+  extends: .gitops
+  stage: promote
+  variables:
+    TARGET_ENV: production
+  environment:
+    name: production/crowdfund
+    url: $PROD_URL
+    deployment_tier: production
+  needs:
+    - deploy:sandbox
+    - dast:scan
+  resource_group: gitops-production-crowdfund
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+      when: manual
+  allow_failure: false

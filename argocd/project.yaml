@@ -1,0 +1,43 @@
+# argocd/project.yaml
+# Apply once, before the Applications: kubectl apply -f project.yaml -n argocd
+#
+# Limits the crowdfund Applications to their two repos and two namespaces,
+# so a bad values file cannot deploy elsewhere or create cluster-wide objects.
+
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: crowdfund
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  description: Crowdfund app (sandbox and production)
+  sourceRepos:
+    - https://dnixxgitlab.dnixx.comm/sandbox/crowdfund.git
+    - https://dnixxgitlab.dnixx.comm/sandbox/gitops-config.git
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: sandbox
+    - server: https://kubernetes.default.svc
+      namespace: production
+  clusterResourceWhitelist:
+    - group: ""
+      kind: Namespace
+  namespaceResourceWhitelist:
+    - group: ""
+      kind: Service
+    - group: ""
+      kind: ServiceAccount
+    - group: apps
+      kind: Deployment
+    - group: apps
+      kind: StatefulSet
+    - group: networking.k8s.io
+      kind: Ingress
+    - group: networking.k8s.io
+      kind: NetworkPolicy
+    - group: autoscaling
+      kind: HorizontalPodAutoscaler
+    - group: policy
+      kind: PodDisruptionBudget

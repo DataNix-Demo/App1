@@ -1,12 +1,14 @@
 const path = require('path');
 const express = require('express');
 const { pool, migrate } = require('./db');
+const { securityHeaders } = require('./security');
 const campaigns = require('./routes/campaigns');
 
 const app = express();
 app.disable('x-powered-by');
+app.use(securityHeaders);
 app.use(express.json({ limit: '100kb' }));
-app.use(express.static(path.join(__dirname, '..', 'public')));
+app.use(express.static(path.join(__dirname, '..', 'public'), { maxAge: '5m' }));
 
 // Liveness: the process is up. Readiness: it can reach the database.
 app.get('/health', (req, res) => res.json({ status: 'ok' }));

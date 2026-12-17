@@ -1,0 +1,54 @@
+# argocd/argocd-app-production.yaml
+# Apply once: kubectl apply -f argocd-app-production.yaml -n argocd
+# Requires argocd/project.yaml to be applied first.
+#
+# Production syncs automatically from gitops-config, so the gate is who can
+# change environments/production/: the CI deploy:production job (manual,
+# protected environment) or a merge request to gitops-config.
+
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: crowdfund-production
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: crowdfund
+  revisionHistoryLimit: 10
+  sources:
+    - repoURL: https://dnixxgitlab.dnixx.comm/sandbox/crowdfund.git
+      targetRevision: main
+      path: app-crowdfund/helm-chart
+      helm:
+        releaseName: crowdfund
+        valueFiles:
+          - values.yaml
+          - $gitopsconfig/environments/production/crowdfund/values.yaml
+    - repoURL: https://dnixxgitlab.dnixx.comm/sandbox/gitops-config.git
+      targetRevision: main
+      ref: gitopsconfig
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: production
+  # The HPA owns the replica count once autoscaling is on.
+  ignoreDifferences:
+    - group: apps
+      kind: Deployment
+      jsonPointers:
+        - /spec/replicas
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - PrunePropagationPolicy=foreground
+      - ServerSideApply=true
+      - RespectIgnoreDifferences=true
+    retry:
+      limit: 3
+      backoff:
+        duration: 10s
+        maxDuration: 3m
+        factor: 2
