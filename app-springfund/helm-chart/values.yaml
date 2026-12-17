@@ -1,6 +1,6 @@
 # helm-chart/values.yaml – base defaults only
 # Do not put environment-specific values here.
-# Those live in gitops-config/environments/<env>/crowdfund/values.yaml
+# Those live in gitops-config/environments/<env>/springfund/values.yaml
 
 replicaCount: 1
 
@@ -78,7 +78,7 @@ networkPolicy:
 # The Secret is NOT created by this chart (no passwords in Git). Create it once
 # per namespace with keys: username, password, database. See README.
 database:
-  existingSecret: crowdfund-db
+  existingSecret: springfund-db
   # Leave host empty to use the in-cluster Postgres below.
   # Set it (and postgresql.enabled=false) to use a managed database such as RDS.
   host: ""

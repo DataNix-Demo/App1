@@ -9,22 +9,22 @@
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
-  name: crowdfund-production
+  name: springfund-production
   namespace: argocd
   finalizers:
     - resources-finalizer.argocd.argoproj.io
 spec:
-  project: crowdfund
+  project: springfund
   revisionHistoryLimit: 10
   sources:
-    - repoURL: https://dnixxgitlab.dnixx.comm/sandbox/crowdfund.git
+    - repoURL: https://dnixxgitlab.dnixx.comm/sandbox/springfund.git
       targetRevision: main
-      path: app-crowdfund/helm-chart
+      path: app-springfund/helm-chart
       helm:
-        releaseName: crowdfund
+        releaseName: springfund
         valueFiles:
           - values.yaml
-          - $gitopsconfig/environments/production/crowdfund/values.yaml
+          - $gitopsconfig/environments/production/springfund/values.yaml
     - repoURL: https://dnixxgitlab.dnixx.comm/sandbox/gitops-config.git
       targetRevision: main
       ref: gitopsconfig

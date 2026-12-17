@@ -3,25 +3,25 @@ services:
   db:
     image: postgres:16-alpine
     environment:
-      POSTGRES_USER: crowdfund
-      POSTGRES_PASSWORD: crowdfund-local
-      POSTGRES_DB: crowdfund
+      POSTGRES_USER: springfund
+      POSTGRES_PASSWORD: springfund-local
+      POSTGRES_DB: springfund
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U crowdfund"]
+      test: ["CMD-SHELL", "pg_isready -U springfund"]
       interval: 5s
       retries: 10
 
   app:
-    build: ./app-crowdfund
+    build: ./app-springfund
     ports:
       - "8080:8080"
     environment:
       PGHOST: db
-      PGUSER: crowdfund
-      PGPASSWORD: crowdfund-local
-      PGDATABASE: crowdfund
+      PGUSER: springfund
+      PGPASSWORD: springfund-local
+      PGDATABASE: springfund
     depends_on:
       db:
         condition: service_healthy

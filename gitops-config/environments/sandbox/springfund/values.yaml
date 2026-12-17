@@ -1,4 +1,4 @@
-# gitops-config/environments/sandbox/crowdfund/values.yaml
+# gitops-config/environments/sandbox/springfund/values.yaml
 #
 # Folder name must match APP_NAME in .gitlab-ci.yml.
 #
@@ -7,7 +7,7 @@
 
 replicaCount: 1
 image:
-  repository: registry.dnixx.comm:5050/sandbox/crowdfund
+  repository: registry.dnixx.comm:5050/sandbox/springfund
   tag: "latest"
   pullPolicy: Always
 imagePullSecrets:
@@ -19,7 +19,7 @@ service:
 ingress:
   enabled: true
   className: nginx
-  host: crowdfund.sandbox.dnixx.comm
+  host: springfund.sandbox.dnixx.comm
   tls: false
 resources:
   requests:
@@ -34,7 +34,7 @@ env:
 autoscaling:
   enabled: false
 database:
-  existingSecret: crowdfund-db
+  existingSecret: springfund-db
 postgresql:
   enabled: true
   storage: 5Gi

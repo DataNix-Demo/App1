@@ -1,4 +1,4 @@
-# gitops-config/environments/production/crowdfund/values.yaml
+# gitops-config/environments/production/springfund/values.yaml
 #
 # Folder name must match APP_NAME in .gitlab-ci.yml.
 #
@@ -9,7 +9,7 @@
 
 replicaCount: 2
 image:
-  repository: registry.dnixx.comm:5050/sandbox/crowdfund
+  repository: registry.dnixx.comm:5050/sandbox/springfund
   tag: "latest"
   pullPolicy: IfNotPresent
 imagePullSecrets:
@@ -21,9 +21,9 @@ service:
 ingress:
   enabled: true
   className: nginx
-  host: crowdfund.dnixx.comm                        # ← UPDATE
+  host: springfund.dnixx.comm                        # ← UPDATE
   tls: true
-  tlsSecretName: crowdfund-tls
+  tlsSecretName: springfund-tls
   annotations:
     cert-manager.io/cluster-issuer: letsencrypt-prod  # ← UPDATE or remove if TLS is provided another way
     nginx.ingress.kubernetes.io/ssl-redirect: "true"
@@ -56,20 +56,20 @@ topologySpreadConstraints:
     whenUnsatisfiable: ScheduleAnyway
     labelSelector:
       matchLabels:
-        app: crowdfund
+        app: springfund
   - maxSkew: 1
     topologyKey: kubernetes.io/hostname
     whenUnsatisfiable: ScheduleAnyway
     labelSelector:
       matchLabels:
-        app: crowdfund
+        app: springfund
 networkPolicy:
   enabled: true
   ingressNamespace: ingress-nginx                   # ← namespace of your ingress controller
 # Managed, backed-up database (e.g. RDS). No in-cluster Postgres in production.
 database:
-  existingSecret: crowdfund-db
-  host: crowdfund-prod.CHANGE-ME.rds.amazonaws.com  # ← UPDATE
+  existingSecret: springfund-db
+  host: springfund-prod.CHANGE-ME.rds.amazonaws.com  # ← UPDATE
   port: 5432
   sslmode: require
 postgresql:

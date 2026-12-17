@@ -1,20 +1,20 @@
 # argocd/project.yaml
 # Apply once, before the Applications: kubectl apply -f project.yaml -n argocd
 #
-# Limits the crowdfund Applications to their two repos and two namespaces,
+# Limits the springfund Applications to their two repos and two namespaces,
 # so a bad values file cannot deploy elsewhere or create cluster-wide objects.
 
 apiVersion: argoproj.io/v1alpha1
 kind: AppProject
 metadata:
-  name: crowdfund
+  name: springfund
   namespace: argocd
   finalizers:
     - resources-finalizer.argocd.argoproj.io
 spec:
-  description: Crowdfund app (sandbox and production)
+  description: Springfund app (sandbox and production)
   sourceRepos:
-    - https://dnixxgitlab.dnixx.comm/sandbox/crowdfund.git
+    - https://dnixxgitlab.dnixx.comm/sandbox/springfund.git
     - https://dnixxgitlab.dnixx.comm/sandbox/gitops-config.git
   destinations:
     - server: https://kubernetes.default.svc

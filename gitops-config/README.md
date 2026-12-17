@@ -6,9 +6,9 @@ into the `sandbox/gitops-config` GitLab repo (it is shared by all apps).
 ```
 environments/
   sandbox/
-    crowdfund/values.yaml   ← image.tag set by the app's deploy:sandbox job
+    springfund/values.yaml   ← image.tag set by the app's deploy:sandbox job
   production/
-    crowdfund/values.yaml   ← image.tag set by deploy:production (promotes the sandbox tag)
+    springfund/values.yaml   ← image.tag set by deploy:production (promotes the sandbox tag)
 ```
 
 Protect `main` here: only the CI deploy token pushes directly; people change

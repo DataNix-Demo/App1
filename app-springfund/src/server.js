@@ -35,7 +35,7 @@ const port = Number(process.env.PORT || 8080);
 
 migrate()
   .then(() => {
-    const server = app.listen(port, () => console.log(`crowdfund listening on :${port}`));
+    const server = app.listen(port, () => console.log(`springfund listening on :${port}`));
     const shutdown = () => {
       console.log('shutting down');
       server.close(() => pool.end().finally(() => process.exit(0)));

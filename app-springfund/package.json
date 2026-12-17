@@ -1,5 +1,5 @@
 {
-  "name": "crowdfund",
+  "name": "springfund",
   "version": "0.1.0",
   "description": "Crowdfunding app template: campaigns and donations",
   "main": "src/server.js",

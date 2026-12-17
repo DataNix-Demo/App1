@@ -16,15 +16,15 @@ default:
     - EKS_RUNNER_GITLAB
 
 variables:
-  APP_NAME: "crowdfund"
-  APP_DIR: "app-crowdfund"
+  APP_NAME: "springfund"
+  APP_DIR: "app-springfund"
   IMAGE_NAME: $CI_REGISTRY_IMAGE
   IMAGE_TAG: $CI_COMMIT_SHORT_SHA
   IMAGE_FULL: $CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA
   GITOPS_DIR: gitops-config
   GIT_SSL_NO_VERIFY: "true"
-  DAST_TARGET_URL: "http://crowdfund.sandbox.dnixx.comm"
-  PROD_URL: "https://crowdfund.dnixx.comm"
+  DAST_TARGET_URL: "http://springfund.sandbox.dnixx.comm"
+  PROD_URL: "https://springfund.dnixx.comm"
 
 # ==========================================
 # VALIDATE
@@ -199,14 +199,14 @@ deploy:sandbox:
   variables:
     TARGET_ENV: sandbox
   environment:
-    name: sandbox/crowdfund
-    url: http://crowdfund.sandbox.dnixx.comm
+    name: sandbox/springfund
+    url: http://springfund.sandbox.dnixx.comm
   needs:
     - build:image
     - test:unit
     - test:image
     - test:scan
-  resource_group: gitops-sandbox-crowdfund
+  resource_group: gitops-sandbox-springfund
   rules:
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
       when: manual
@@ -260,13 +260,13 @@ deploy:production:
   variables:
     TARGET_ENV: production
   environment:
-    name: production/crowdfund
+    name: production/springfund
     url: $PROD_URL
     deployment_tier: production
   needs:
     - deploy:sandbox
     - dast:scan
-  resource_group: gitops-production-crowdfund
+  resource_group: gitops-production-springfund
   rules:
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
       when: manual
