@@ -10,10 +10,8 @@ app-springfund/           Node.js 24 + Express 5 app, Dockerfile, unit tests
   helm-chart/             Deployment, Service, Ingress, ServiceAccount,
                           in-cluster Postgres; HPA, PDB and NetworkPolicy
                           templates are included but switched off
-argocd/                   AppProject + sandbox Application
-                          (multi-source: chart + gitops values)
 runner/                   GitLab runner Helm values (token supplied at install)
-gitops-config/            Contents for the shared SandBox/gitops-config repo
+(Argo CD setup and deploy settings live in SandBox/gitops-config)
 docker-compose.yml        Local development only (app + Postgres on your laptop)
 ```
 
@@ -78,25 +76,15 @@ Step 8 – Database secret (new for this app)
     --from-literal=password="$(openssl rand -base64 24)" \
     --from-literal=database=springfund
 
-Step 9 – ArgoCD (once – skip if already installed for zion)
-  kubectl create namespace argocd
-  kubectl apply -n argocd -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml
-  kubectl wait --for=condition=Ready pods --all -n argocd --timeout=180s
-  kubectl get secret argocd-initial-admin-secret -n argocd -o jsonpath="{.data.password}" | base64 -d && echo
-  kubectl port-forward svc/argocd-server -n argocd 8080:443
 
-Step 10 – Connect the repos to ArgoCD
-  gitops-config is already connected if zion is set up. Add the app repo:
-  argocd login <argocd-url> --username admin --insecure
-  argocd repo add https://dnixxgitlab.dnixx.comm/sandbox/springfund.git \
-    --username <user> --password <read_repository-token> --insecure-skip-server-verification
 
-Step 11 – Apply ArgoCD manifests
-  kubectl apply -f argocd/project.yaml -n argocd
-  kubectl apply -f argocd/argocd-app-sandbox.yaml -n argocd
-  Then in ArgoCD UI → springfund-sandbox → Sync (first time only)
 
-Step 12 – Run the pipeline
+Step 9 – Argo CD (nothing to do per app)
+  The ApplicationSet in SandBox/gitops-config creates and syncs this app
+  (app-<name>-sandbox) automatically once its environments/sandbox/<name>/
+  folder exists. One-time Argo CD setup is in that repo's README.
+
+Step 10 – Run the pipeline
   Push to main (or Run pipeline on main), then click deploy:sandbox.
 
 App URL: http://springfund.sandbox.dnixx.comm
@@ -140,5 +128,5 @@ Donations are recorded as pledges only; no payment provider is connected.
 
 Copy `app-springfund/`, rename it, update `APP_NAME`/`APP_DIR`, the environment
 name/URL and `resource_group` in `.gitlab-ci.yml`, add
-`gitops-config/environments/sandbox/<app>/values.yaml`, and copy the `argocd/`
-manifests with the names and paths changed.
+`gitops-config/environments/sandbox/<app>/values.yaml`, and Argo CD picks it up
+automatically (see the SandBox/gitops-config README).

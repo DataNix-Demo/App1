@@ -1,0 +1,67 @@
+# argocd/applicationset-sandbox.yaml
+# Creates one Argo CD Application per folder in environments/sandbox/.
+# Apply once: kubectl apply -f argocd/applicationset-sandbox.yaml
+#
+# Onboarding a new app = add environments/sandbox/<name>/values.yaml here.
+# Argo CD then deploys it automatically (within ~3 minutes), provided the app
+# follows the naming convention:
+#   GitLab repo   sandbox/<name>
+#   Helm chart    app-<name>/helm-chart   (inside that repo)
+#   Release name  <name>
+#   Argo CD app   app-<name>-sandbox
+#
+# Deleting a folder removes the Argo CD app but keeps its resources running
+# (preserveResourcesOnDeletion), so a mistake cannot wipe an app.
+
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: sandbox-apps
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - git:
+        repoURL: https://dnixxgitlab.dnixx.comm/sandbox/gitops-config.git
+        revision: main
+        directories:
+          - path: environments/sandbox/*
+  syncPolicy:
+    preserveResourcesOnDeletion: true
+  template:
+    metadata:
+      name: 'app-{{.path.basename}}-sandbox'
+      finalizers:
+        - resources-finalizer.argocd.argoproj.io
+    spec:
+      project: sandbox
+      sources:
+        - repoURL: 'https://dnixxgitlab.dnixx.comm/sandbox/{{.path.basename}}.git'
+          targetRevision: main
+          path: 'app-{{.path.basename}}/helm-chart'
+          helm:
+            releaseName: '{{.path.basename}}'
+            valueFiles:
+              - values.yaml
+              - '$gitopsconfig/{{.path.path}}/values.yaml'
+        - repoURL: https://dnixxgitlab.dnixx.comm/sandbox/gitops-config.git
+          targetRevision: main
+          ref: gitopsconfig
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: sandbox
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+          - CreateNamespace=true
+          - PrunePropagationPolicy=foreground
+          - ServerSideApply=true
+        retry:
+          limit: 3
+          backoff:
+            duration: 10s
+            maxDuration: 3m
+            factor: 2
