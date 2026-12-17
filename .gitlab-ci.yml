@@ -20,7 +20,7 @@ variables:
   IMAGE_NAME: $CI_REGISTRY_IMAGE
   IMAGE_TAG: $CI_COMMIT_SHORT_SHA
   IMAGE_FULL: $CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA
-  GITOPS_DIR: gitops-config
+  GITOPS_DIR: /tmp/gitops-config   # outside the checkout: the repo may contain its own gitops-config/ folder
   GIT_SSL_NO_VERIFY: "true"
   DAST_TARGET_URL: "http://springfund.sandbox.dnixx.comm"
 
