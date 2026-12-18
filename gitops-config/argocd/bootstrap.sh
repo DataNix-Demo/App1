@@ -7,11 +7,14 @@
 #   1. Saves the two GitLab group deploy tokens as Argo CD credential templates
 #      (creds-sandbox -> sandbox/*, creds-shared -> shared/*). Tokens are typed
 #      at a hidden prompt, never stored in a file or in shell history.
-#   2. Deletes the old per-repo Argo CD secrets (they override the templates).
-#   3. Hands the existing apps over to the ApplicationSet without touching
+#      Press Enter at a token prompt to keep the one already saved.
+#   2. Deletes old per-repo secrets that hold a username/token (they would
+#      override the templates). The TLS-skip secrets from step 3 are kept.
+#   3. Runs trust-repos.sh: skip TLS verification for the GitLab repos.
+#   4. Hands the existing apps over to the ApplicationSet without touching
 #      the running pods (finalizer removed before delete).
-#   4. Creates the springfund-db secret if it does not exist yet.
-#   5. Applies the AppProject and the ApplicationSet.
+#   5. Creates the springfund-db secret if it does not exist yet.
+#   6. Applies the AppProject and the ApplicationSet.
 set -euo pipefail
 
 NS_ARGO=argocd
@@ -24,8 +27,8 @@ kubectl get ns "$NS_ARGO" >/dev/null
 # ---- 1. Credential templates -------------------------------------------------
 save_creds() {  # name  url-prefix  username
   local name=$1 url=$2 user=$3 token
-  read -rsp "Token for $user ($url): " token; echo
-  [ -n "$token" ] || { echo "Empty token, skipped $name"; return; }
+  read -rsp "Token for $user ($url) [Enter = keep current]: " token; echo
+  if [ -z "$token" ]; then echo "Kept $name"; return; fi
   kubectl apply -f - <<YAML
 apiVersion: v1
 kind: Secret
@@ -48,15 +51,20 @@ save_creds creds-sandbox "$GITLAB/sandbox/" "$U1"
 read -rp "Shared group deploy token username [argocd-shared-read]: " U2; U2=${U2:-argocd-shared-read}
 save_creds creds-shared "$GITLAB/shared/" "$U2"
 
-# ---- 2. Remove old per-repo secrets for these GitLab groups -----------------
+# ---- 2. Remove old per-repo secrets that carry credentials -------------------
 for s in $(kubectl get secret -n "$NS_ARGO" -l argocd.argoproj.io/secret-type=repository -o name); do
   url=$(kubectl get -n "$NS_ARGO" "$s" -o jsonpath='{.data.url}' | base64 -d)
+  pw=$(kubectl get -n "$NS_ARGO" "$s" -o jsonpath='{.data.password}')
   case "$url" in
-    "$GITLAB"/sandbox/*|"$GITLAB"/shared/*) echo "Deleting $s ($url)"; kubectl delete -n "$NS_ARGO" "$s" ;;
+    "$GITLAB"/sandbox/*|"$GITLAB"/shared/*)
+      if [ -n "$pw" ]; then echo "Deleting $s ($url)"; kubectl delete -n "$NS_ARGO" "$s"; fi ;;
   esac
 done
 
-# ---- 3. Hand existing apps over (pods keep running) --------------------------
+# ---- 3. Skip TLS verification (self-signed GitLab certificate) --------------
+bash argocd/trust-repos.sh
+
+# ---- 4. Hand existing apps over (pods keep running) --------------------------
 for app in app-zion-sandbox app-springfund-sandbox springfund-sandbox zion-sandbox; do
   if kubectl get application "$app" -n "$NS_ARGO" >/dev/null 2>&1; then
     owner=$(kubectl get application "$app" -n "$NS_ARGO" -o jsonpath='{.metadata.ownerReferences[0].kind}')
@@ -68,7 +76,7 @@ for app in app-zion-sandbox app-springfund-sandbox springfund-sandbox zion-sandb
   fi
 done
 
-# ---- 4. springfund database secret -------------------------------------------
+# ---- 5. springfund database secret -------------------------------------------
 kubectl get ns "$NS_APP" >/dev/null 2>&1 || kubectl create ns "$NS_APP"
 if ! kubectl get secret springfund-db -n "$NS_APP" >/dev/null 2>&1; then
   echo "Creating springfund-db secret (random password)"
@@ -78,9 +86,10 @@ if ! kubectl get secret springfund-db -n "$NS_APP" >/dev/null 2>&1; then
     --from-literal=password="$(openssl rand -hex 24)"
 fi
 
-# ---- 5. Project + ApplicationSet ---------------------------------------------
+# ---- 6. Project + ApplicationSet ---------------------------------------------
 kubectl apply -f argocd/project-sandbox.yaml
 kubectl apply -f argocd/applicationset-sandbox.yaml
+kubectl rollout restart deploy/argocd-repo-server deploy/argocd-applicationset-controller -n "$NS_ARGO"
 
 echo
 echo "Done. Check in ~1 minute:"

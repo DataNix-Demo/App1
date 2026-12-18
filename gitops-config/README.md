@@ -9,6 +9,7 @@ argocd/
   project-sandbox.yaml          AppProject "sandbox"
   applicationset-sandbox.yaml   one Argo CD app per folder in environments/sandbox/
   bootstrap.sh                  one-time setup (tokens, hand-over, apply)
+  trust-repos.sh                skip TLS checks for the GitLab repos (self-signed cert)
 environments/
   sandbox/
     zion/values.yaml            image.tag set by zion's deploy:sandbox job
@@ -40,6 +41,7 @@ CI owns `image.tag`. Everything else is safe to edit and commit directly.
 1. App repo `sandbox/<name>` with the chart at `app-<name>/helm-chart` and
    `APP_NAME: <name>` in `.gitlab-ci.yml`.
 2. Add `environments/sandbox/<name>/values.yaml` here and push.
+3. Run `bash argocd/trust-repos.sh` (GitLab's certificate is self-signed).
 
 Argo CD creates `app-<name>-sandbox` and syncs it by itself. No new tokens,
-no `kubectl apply`, no manual sync.
+no manual sync.
