@@ -1,9 +1,9 @@
 # argocd/project-sandbox.yaml
 # One Argo CD project for every app in the SandBox GitLab group.
-# Apply once: kubectl apply -f argocd/project-sandbox.yaml
+# Applied by argocd/bootstrap.sh (or: kubectl apply -f argocd/project-sandbox.yaml)
 #
-# Allows any repo under https://dnixxgitlab.dnixx.comm/sandbox/ and only the
-# `sandbox` namespace, so a values file cannot deploy anywhere else.
+# Allows any app repo under https://dnixxgitlab.dnixx.comm/sandbox/, the shared
+# gitops-config repo, and only the `sandbox` namespace.
 
 apiVersion: argoproj.io/v1alpha1
 kind: AppProject
@@ -16,6 +16,7 @@ spec:
   description: All SandBox apps
   sourceRepos:
     - https://dnixxgitlab.dnixx.comm/sandbox/*
+    - https://dnixxgitlab.dnixx.comm/shared/gitops-config.git
   destinations:
     - server: https://kubernetes.default.svc
       namespace: sandbox

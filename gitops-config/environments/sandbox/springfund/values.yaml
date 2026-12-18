@@ -8,7 +8,7 @@
 replicaCount: 1
 image:
   repository: registry.dnixx.comm:5050/sandbox/springfund
-  tag: "latest"
+  tag: "a92a357a"
   pullPolicy: Always
 imagePullSecrets:
   - name: gitlab-registry-secret

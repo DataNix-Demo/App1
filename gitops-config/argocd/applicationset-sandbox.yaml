@@ -1,6 +1,6 @@
 # argocd/applicationset-sandbox.yaml
 # Creates one Argo CD Application per folder in environments/sandbox/.
-# Apply once: kubectl apply -f argocd/applicationset-sandbox.yaml
+# Applied by argocd/bootstrap.sh (or: kubectl apply -f argocd/applicationset-sandbox.yaml)
 #
 # Onboarding a new app = add environments/sandbox/<name>/values.yaml here.
 # Argo CD then deploys it automatically (within ~3 minutes), provided the app
@@ -23,7 +23,7 @@ spec:
   goTemplateOptions: ["missingkey=error"]
   generators:
     - git:
-        repoURL: https://dnixxgitlab.dnixx.comm/sandbox/gitops-config.git
+        repoURL: https://dnixxgitlab.dnixx.comm/shared/gitops-config.git
         revision: main
         directories:
           - path: environments/sandbox/*
@@ -45,7 +45,7 @@ spec:
             valueFiles:
               - values.yaml
               - '$gitopsconfig/{{.path.path}}/values.yaml'
-        - repoURL: https://dnixxgitlab.dnixx.comm/sandbox/gitops-config.git
+        - repoURL: https://dnixxgitlab.dnixx.comm/shared/gitops-config.git
           targetRevision: main
           ref: gitopsconfig
       destination:
