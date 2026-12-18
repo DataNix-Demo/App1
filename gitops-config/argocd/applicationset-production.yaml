@@ -58,7 +58,6 @@ spec:
         syncOptions:
           - CreateNamespace=true
           - PrunePropagationPolicy=foreground
-          - ServerSideApply=true
         retry:
           limit: 3
           backoff:
