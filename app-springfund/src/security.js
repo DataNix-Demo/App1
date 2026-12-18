@@ -31,4 +31,29 @@ function securityHeaders(req, res, next) {
   next();
 }
 
-module.exports = { securityHeaders, CSP };
+// CSRF protection for the cookie session, on top of SameSite=Lax:
+// a request that changes data must come from this site (Origin matches the
+// Host), and if it has a body, the body must be JSON, which a plain HTML form
+// on another site cannot send.
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+function sameOrigin(req, res, next) {
+  if (SAFE_METHODS.has(req.method)) return next();
+  const origin = req.get('origin');
+  if (origin) {
+    let host;
+    try {
+      host = new URL(origin).host;
+    } catch {
+      host = null;
+    }
+    if (host !== req.get('host')) return res.status(403).json({ error: 'cross-site request blocked' });
+  }
+  const hasBody = Number(req.get('content-length') || 0) > 0 || req.get('transfer-encoding');
+  if (hasBody && !req.is('application/json')) {
+    return res.status(415).json({ error: 'send JSON' });
+  }
+  next();
+}
+
+module.exports = { securityHeaders, sameOrigin, CSP };

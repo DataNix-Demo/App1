@@ -1,7 +1,7 @@
 {
   "name": "springfund",
-  "version": "0.1.0",
-  "description": "Crowdfunding app template: campaigns and donations",
+  "version": "0.2.0",
+  "description": "Crowdfunding app: accounts, campaigns and pledges",
   "main": "src/server.js",
   "private": true,
   "scripts": {

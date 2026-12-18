@@ -1,18 +1,75 @@
-# Springfund – SandBox Setup Package
+# Springfund
 
-A crowdfunding app (campaigns with goals, donations, progress) built on the SandBox
-GitLab → GitOps → Argo CD template. Everything here targets the **sandbox**
-environment only.
+A crowdfunding web app: people sign up, start campaigns, and pledge to the
+causes they care about. Built on the SandBox GitLab → GitOps → Argo CD setup.
+
+## Features (v0.2)
+
+- **Accounts:** sign up, log in, log out. Passwords are hashed with scrypt.
+  Sessions use an HttpOnly cookie, and the database stores only a hash of the
+  session token.
+- **Campaigns:** create, edit, delete (organizer only), with categories,
+  search and sorting (newest, most raised, closest to goal).
+- **Pledges:** logged-in users pledge with an optional message, or
+  anonymously. Progress bars and a supporters list update immediately.
+- **Dashboard:** your campaigns, your pledges, and totals.
+- **Security:** strict CSP (no inline scripts), CSRF guard (same-origin + JSON
+  only), login rate limit (10 per 15 min per IP), equal-time login answers,
+  parameterised SQL, and all user text rendered as text, never as HTML.
+
+Pledges are recorded only, and no money moves. To take real payments, add a
+provider (for example Stripe Checkout + webhook) and update `raised_cents` from
+its confirmation.
 
 ```
 .gitlab-ci.yml            validate → sast → build → test → deploy → dast
-app-springfund/           Node.js 24 + Express 5 app, Dockerfile, unit tests
-  helm-chart/             Deployment, Service, Ingress, ServiceAccount,
-                          in-cluster Postgres; HPA, PDB and NetworkPolicy
-                          templates are included but switched off
+app-springfund/
+  src/                    Express 5 API (auth, campaigns, dashboard)
+  public/                 Front end: index.html, styles.css, app.js (no build step)
+  test/                   Unit tests + end-to-end API test (needs PostgreSQL)
+  helm-chart/             Deployment, Service, Ingress, Postgres, optional HPA/PDB/NetworkPolicy
+dast/zap-rules.txt        ZAP rules (IGNORE / WARN / FAIL per rule id)
 runner/                   GitLab runner Helm values (token supplied at install)
-(Argo CD setup and deploy settings live in SandBox/gitops-config)
-docker-compose.yml        Local development only (app + Postgres on your laptop)
+docker-compose.yml        Local development (app + Postgres)
+```
+
+Environment values and the Argo CD setup live in the shared
+`shared/gitops-config` repo, not here.
+
+## API
+
+| Method | Path | Who |
+|---|---|---|
+| POST | `/api/auth/signup` `{name,email,password}` | anyone |
+| POST | `/api/auth/login` `{email,password}` | anyone |
+| POST | `/api/auth/logout` | anyone |
+| GET | `/api/auth/me` | anyone (null when logged out) |
+| GET | `/api/campaigns?q=&category=&sort=new\|popular\|close` | anyone |
+| GET | `/api/campaigns/stats`, `/api/campaigns/categories` | anyone |
+| GET | `/api/campaigns/:id` | anyone |
+| POST | `/api/campaigns` `{title,description,category,goal}` | logged in |
+| PATCH / DELETE | `/api/campaigns/:id` | organizer |
+| POST | `/api/campaigns/:id/donations` `{amount,message,anonymous}` | logged in |
+| GET | `/api/me/dashboard` | logged in |
+| GET | `/health`, `/ready` | probes |
+
+The database schema is created and upgraded automatically at startup
+(`src/db.js`). It is safe to run against a database from v0.1: existing
+campaigns are kept, with category `Other` and no organizer account.
+
+## Local development
+
+```bash
+docker compose up --build
+```
+Open http://localhost:8080.
+
+Run the tests (the end-to-end test runs only when `PGHOST` is set):
+```bash
+cd app-springfund && npm ci && npm test
+```
+```bash
+PGHOST=localhost PGUSER=springfund PGPASSWORD=springfund-local PGDATABASE=springfund npm test
 ```
 
 ## How a change reaches the cluster
@@ -20,113 +77,30 @@ docker-compose.yml        Local development only (app + Postgres on your laptop)
 ```
 push to main ─► hadolint, helm lint/render, SAST, secret scan
             ─► kaniko build <short-sha> ─► npm test, image check, trivy
-            ─► deploy:sandbox (manual) writes image.tag into gitops-config
-            ─► Argo CD sees the commit and syncs namespace `sandbox`
-            ─► dast:scan (manual) runs ZAP against the live URL
+            ─► deploy:sandbox (manual)    writes image.tag to gitops-config
+            ─► Argo CD syncs namespace sandbox
+            ─► dast:scan (manual)         ZAP against the live URL
+            ─► deploy:production (manual) same image + pinned chart → namespace production
 ```
 
-## What to create in GitLab
+## One-time setup (already done for sandbox)
 
-  SandBox / springfund        ← this repo, minus the gitops-config/ folder
-  SandBox / gitops-config     ← contents of gitops-config/ (shared by all apps)
-
-## Setup order
-
-Step 1 – Create SandBox/springfund in GitLab (gitops-config already exists if zion is set up)
-
-Step 2 – Push files
-  Push everything except gitops-config/ into SandBox/springfund
-  Copy gitops-config/environments/sandbox/springfund/ into SandBox/gitops-config and push
-  Do not enable Auto DevOps on SandBox/springfund: it replaces this pipeline.
-
-Step 3 – Deploy token (skip if zion already has one)
-  SandBox/gitops-config → Settings → Repository → Deploy tokens
-  Name: sandbox-ci-writer
-  Scopes: read_repository + write_repository
-
-Step 4 – Add CI/CD variables to SandBox/springfund
-  Settings → CI/CD → Variables:
-  GITOPS_DEPLOY_USER  = sandbox-ci-writer        Protected: YES  Masked: NO
-  GITOPS_DEPLOY_TOKEN = (token from step 3)      Protected: YES  Masked: YES
-  GITOPS_REPO_PATH    = sandbox/gitops-config    Protected: NO   Masked: NO
-
-Step 5 – Protect main branch
-  SandBox/springfund → Settings → Repository → Protected branches
-  main → Allowed to push: No one → Allowed to merge: Maintainers
-
-Step 6 – GitLab runner (once – skip if already installed for zion)
-  Edit runner/runner-values.yaml → set gitlabUrl. Do not put the token in the file.
-  kubectl create namespace gitlab-runner
-  helm install gitlab-runner gitlab/gitlab-runner -n gitlab-runner \
-    -f runner/runner-values.yaml --set runnerToken="$GITLAB_RUNNER_TOKEN"
-
-Step 7 – Registry pull secret (skip if it already exists in `sandbox`)
-  kubectl create namespace sandbox
-  kubectl create secret docker-registry gitlab-registry-secret \
-    --docker-server=registry.dnixx.comm:5050 \
-    --docker-username=<your-username> \
-    --docker-password=<personal-access-token-read_registry> \
-    -n sandbox
-
-Step 8 – Database secret (new for this app)
-  The chart never stores passwords in Git. It reads this Secret, and the
-  in-cluster Postgres is created from the same values:
+- GitLab project `sandbox/springfund`, Auto DevOps **off**, `main` protected.
+- CI variables come from the SandBox group: `GITOPS_DEPLOY_USER`,
+  `GITOPS_DEPLOY_TOKEN`, `GITOPS_REPO_PATH=shared/gitops-config`.
+- Database secret per namespace (created by gitops-config's bootstrap scripts):
+  ```bash
   kubectl create secret generic springfund-db -n sandbox \
-    --from-literal=username=springfund \
-    --from-literal=password="$(openssl rand -base64 24)" \
-    --from-literal=database=springfund
+    --from-literal=username=springfund --from-literal=database=springfund \
+    --from-literal=password="$(openssl rand -hex 24)"
+  ```
+- Argo CD picks the app up from `shared/gitops-config/environments/<env>/springfund/values.yaml`.
+- Runner (once per cluster): install with `--set runnerToken=...`. Never put
+  the token in `runner/runner-values.yaml`.
 
+## Ideas for next versions
 
-
-
-Step 9 – Argo CD (nothing to do per app)
-  The ApplicationSet in SandBox/gitops-config creates and syncs this app
-  (app-<name>-sandbox) automatically once its environments/sandbox/<name>/
-  folder exists. One-time Argo CD setup is in that repo's README.
-
-Step 10 – Run the pipeline
-  Push to main (or Run pipeline on main), then click deploy:sandbox.
-
-App URL: http://springfund.sandbox.dnixx.comm
-
-## Configuration
-
-Environment values live in `gitops-config/environments/sandbox/springfund/values.yaml`.
-CI owns `image.tag`; edit everything else directly.
-
-| Value | Sandbox | Notes |
-| --- | --- | --- |
-| `postgresql.enabled` | `true` | Single in-cluster Postgres (5Gi PVC), no backups. |
-| `database.existingSecret` | `springfund-db` | Keys: `username`, `password`, `database`. |
-| `database.host` | `""` | Empty = use the in-cluster Postgres. |
-| `autoscaling.enabled` | `false` | Turns on an HPA and stops pinning `replicaCount`. |
-| `podDisruptionBudget.enabled` | `false` | Only useful with 2+ replicas. |
-| `networkPolicy.enabled` | `false` | Needs a CNI that enforces NetworkPolicy. |
-| `ingress.annotations` | `{}` | Extra nginx ingress annotations. |
-
-## Run locally
-
-  docker compose up --build        → http://localhost:8080
-  cd app-springfund && npm ci && npm test
-
-docker-compose.yml is only for your laptop: it starts the app and a Postgres
-together. The pipeline, Argo CD and Kubernetes do not use it.
-
-## API
-
-| Method | Path | Body |
-| --- | --- | --- |
-| GET | `/api/campaigns` | |
-| POST | `/api/campaigns` | `{ title, organizer, goal, description? }` |
-| GET | `/api/campaigns/:id` | campaign + recent donations |
-| POST | `/api/campaigns/:id/donations` | `{ amount, donorName?, message? }` |
-| GET | `/health`, `/ready` | liveness / readiness (DB check) |
-
-Donations are recorded as pledges only; no payment provider is connected.
-
-## Adding a second app
-
-Copy `app-springfund/`, rename it, update `APP_NAME`/`APP_DIR`, the environment
-name/URL and `resource_group` in `.gitlab-ci.yml`, add
-`gitops-config/environments/sandbox/<app>/values.yaml`, and Argo CD picks it up
-automatically (see the SandBox/gitops-config README).
+- Email verification and password reset (needs an SMTP service)
+- Campaign images (upload to MinIO, already on the cluster)
+- Real payments (Stripe), campaign end dates, updates/comments from organizers
+- Admin role to moderate campaigns
