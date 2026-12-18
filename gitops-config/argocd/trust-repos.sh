@@ -7,19 +7,21 @@
 # Creates one secret per repo, holding only the URL and insecure=true.
 # No username or token: those still come from creds-sandbox / creds-shared.
 #
-# Covers shared/gitops-config plus sandbox/<name> for every folder in
-# environments/sandbox/. Run it again after onboarding a new app.
+# Covers shared/gitops-config plus sandbox/<name> for every app folder in
+# environments/sandbox/ and environments/production/. Run it again after
+# onboarding a new app.
 set -euo pipefail
 
 NS_ARGO=argocd
 GITLAB=https://dnixxgitlab.dnixx.comm
 
-[ -d environments/sandbox ] || { echo "Run this from the gitops-config folder."; exit 1; }
+[ -d environments ] || { echo "Run this from the gitops-config folder."; exit 1; }
 
 repos="shared/gitops-config"
-for d in environments/sandbox/*/; do
+for d in environments/*/*/; do
   repos="$repos sandbox/$(basename "$d")"
 done
+repos=$(echo "$repos" | tr ' ' '\n' | sort -u)
 
 for r in $repos; do
   name="repo-insecure-$(echo "$r" | tr '/' '-')"

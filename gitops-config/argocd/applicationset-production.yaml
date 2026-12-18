@@ -1,0 +1,67 @@
+# argocd/applicationset-production.yaml
+# Creates one Argo CD Application per environments/production/<name>/values.yaml.
+# Applied by argocd/bootstrap-production.sh
+#
+# Same naming convention as sandbox:
+#   GitLab repo   sandbox/<name>
+#   Helm chart    app-<name>/helm-chart
+#   Release name  <name>
+#   Argo CD app   app-<name>-production
+#
+# Difference from sandbox: the chart is pinned. Each production values.yaml
+# has a top-level `chartRevision` (the app commit that was approved), set by
+# the app's deploy:production job together with image.tag. A chart change on
+# main therefore reaches production only through deploy:production.
+# If chartRevision is missing (new app, before its first deploy), main is used.
+
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: production-apps
+  namespace: argocd
+spec:
+  goTemplate: true
+  generators:
+    - git:
+        repoURL: https://dnixxgitlab.dnixx.comm/shared/gitops-config.git
+        revision: main
+        files:
+          - path: environments/production/*/values.yaml
+  syncPolicy:
+    preserveResourcesOnDeletion: true
+  template:
+    metadata:
+      name: 'app-{{.path.basename}}-production'
+      finalizers:
+        - resources-finalizer.argocd.argoproj.io
+    spec:
+      project: production
+      sources:
+        - repoURL: 'https://dnixxgitlab.dnixx.comm/sandbox/{{.path.basename}}.git'
+          targetRevision: '{{ .chartRevision | default "main" }}'
+          path: 'app-{{.path.basename}}/helm-chart'
+          helm:
+            releaseName: '{{.path.basename}}'
+            valueFiles:
+              - values.yaml
+              - '$gitopsconfig/{{.path.path}}/values.yaml'
+        - repoURL: https://dnixxgitlab.dnixx.comm/shared/gitops-config.git
+          targetRevision: main
+          ref: gitopsconfig
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: production
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+          - CreateNamespace=true
+          - PrunePropagationPolicy=foreground
+          - ServerSideApply=true
+        retry:
+          limit: 3
+          backoff:
+            duration: 10s
+            maxDuration: 3m
+            factor: 2

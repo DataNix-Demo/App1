@@ -1,0 +1,36 @@
+# gitops-config/environments/production/zion/values.yaml
+#
+# Folder name must match APP_NAME in .gitlab-ci.yml.
+#
+# DO NOT manually edit `image.tag` or `chartRevision` – deploy:production owns them.
+# Everything else is safe to edit and commit directly.
+
+chartRevision: main
+replicaCount: 2
+image:
+  repository: registry.dnixx.comm:5050/sandbox/zion
+  tag: "58ce3076"
+  pullPolicy: IfNotPresent
+imagePullSecrets:
+  - name: gitlab-registry-secret
+service:
+  type: ClusterIP
+  port: 80
+  targetPort: 8080
+ingress:
+  enabled: true
+  className: nginx
+  host: zion.dnixx.comm
+  tls: false
+resources:
+  requests:
+    cpu: 200m
+    memory: 256Mi
+  limits:
+    cpu: 500m
+    memory: 512Mi
+env:
+  APP_ENV: production
+  LOG_LEVEL: info
+autoscaling:
+  enabled: false

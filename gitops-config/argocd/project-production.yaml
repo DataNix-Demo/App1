@@ -1,0 +1,44 @@
+# argocd/project-production.yaml
+# One Argo CD project for every production app.
+# Applied by argocd/bootstrap-production.sh
+#
+# Same app repos as sandbox (sandbox/* in GitLab), but deploys only to the
+# `production` namespace.
+
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: production
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  description: All production apps
+  sourceRepos:
+    - https://dnixxgitlab.dnixx.comm/sandbox/*
+    - https://dnixxgitlab.dnixx.comm/shared/gitops-config.git
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: production
+  clusterResourceWhitelist:
+    - group: ""
+      kind: Namespace
+  namespaceResourceWhitelist:
+    - group: ""
+      kind: Service
+    - group: ""
+      kind: ServiceAccount
+    - group: ""
+      kind: ConfigMap
+    - group: apps
+      kind: Deployment
+    - group: apps
+      kind: StatefulSet
+    - group: networking.k8s.io
+      kind: Ingress
+    - group: networking.k8s.io
+      kind: NetworkPolicy
+    - group: autoscaling
+      kind: HorizontalPodAutoscaler
+    - group: policy
+      kind: PodDisruptionBudget

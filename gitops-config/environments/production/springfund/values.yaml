@@ -1,0 +1,45 @@
+# gitops-config/environments/production/springfund/values.yaml
+#
+# Folder name must match APP_NAME in .gitlab-ci.yml.
+#
+# DO NOT manually edit `image.tag` or `chartRevision` – deploy:production owns them.
+# Everything else is safe to edit and commit directly.
+
+chartRevision: main
+replicaCount: 2
+image:
+  repository: registry.dnixx.comm:5050/sandbox/springfund
+  tag: "a92a357a"
+  pullPolicy: IfNotPresent
+imagePullSecrets:
+  - name: gitlab-registry-secret
+service:
+  type: ClusterIP
+  port: 80
+  targetPort: 8080
+ingress:
+  enabled: true
+  className: nginx
+  host: springfund.dnixx.comm
+  tls: false
+resources:
+  requests:
+    cpu: 200m
+    memory: 256Mi
+  limits:
+    cpu: 500m
+    memory: 512Mi
+env:
+  APP_ENV: production
+  LOG_LEVEL: info
+# HPA needs metrics-server, which this cluster does not have yet.
+autoscaling:
+  enabled: false
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+database:
+  existingSecret: springfund-db
+postgresql:
+  enabled: true
+  storage: 10Gi
